@@ -132,7 +132,7 @@ pub(crate) struct SvMeasurement {
     pub galileo: bool,
     /// Broadcast residual-error variance prior (SBAS UDRE + slant GIVE), m².
     pub var_m2: f64,
-    /// SBAS corrections or an SBAS ionosphere delay went into `pr_m`.
+    /// True if SBAS data was used to correct this satellite's `pr_m`.
     pub sbas: bool,
     /// Accumulated carrier phase (cycles) and its lock generation, for the TDCP
     /// velocity solve; `ts_sec` is this SV's snapshot instant (its own epoch
@@ -169,7 +169,7 @@ pub struct PositionSolver {
     prev_carrier: HashMap<SV, PrevCarrier>,
     /// Reception epoch of the latest solve attempt, successful or not.
     last_epoch: Option<Epoch>,
-    /// The latest fix used at least one SV with SBAS data.
+    /// True if SBAS data corrected at least one satellite in the latest fix.
     last_fix_sbas: bool,
     pub_state: Arc<Mutex<GnssState>>,
 }
@@ -334,7 +334,7 @@ impl PositionSolver {
         self.last_epoch
     }
 
-    /// True if the latest fix used at least one SV with SBAS data.
+    /// True if SBAS data corrected at least one satellite in the latest fix.
     pub fn last_fix_sbas(&self) -> bool {
         self.last_fix_sbas
     }
