@@ -234,12 +234,11 @@ it downloads the matching broadcast ephemeris and runs gps-sdr-sim for you.
 
 ## Using an rtl-sdr device
 
-> **WIP / caveat:** I haven't been able to identify satellites from my *own*
-> rtl-sdr dongle live yet. But gnss-rcv **does** get a fix from a real rtl-sdr
-> *recording* (the ION `ion-rtlsdr` sample above, `-t rtlsdr-file`), so the
-> receiver's rtl-sdr path works — the live-dongle trouble is almost certainly my
-> hardware/antenna/setup, not the code. The recording-file path is the
-> well-tested one.
+> **WIP / caveat:** no fix from a live dongle yet. The live path (`-d` / `-s`)
+> used to insert zeros into the sample stream; that is fixed, and streaming a real
+> rtl-sdr recording (the ION `ion-rtlsdr` sample above) over `rtl_tcp` now gives
+> the same fix as reading the file. It still needs a test with a real dongle and
+> antenna.
 
 The default build links librtlsdr (even if you only replay files; see the
 `rtlsdr` feature above to leave it out). Install it first: `sudo apt install librtlsdr-dev` (Linux) or
@@ -261,7 +260,7 @@ Run `rtl_tcp` on the host with the dongle, then connect from gnss-rcv on another
 host (it auto-configures sample rate, center frequency, etc.):
 ```sh
 $ rtl_tcp -a                                       # on the device host
-$ RUST_LOG=warn cargo run --release -- -s <hostname>
+$ RUST_LOG=warn cargo run --release -- -s <hostname>:1234   # rtl_tcp default port
 ```
 </details>
 

@@ -13,6 +13,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::str::FromStr;
 
+use crate::iq_queue::rtlsdr_bytes_to_iq;
 use crate::receiver::IQReader;
 
 // === PocketSDR FE4CH RAW16 (CH0 = GPS L1/E1) front-end constants ===
@@ -182,12 +183,7 @@ impl IQReader for IQRecording {
         let mut iq_vec = Vec::with_capacity(num_samples);
         match self.file_type {
             IQFileType::TypeRtlSdrFile => {
-                for off in (0..bytes.len()).step_by(sample_size) {
-                    iq_vec.push(Complex32 {
-                        re: (bytes[off] as f32 - 127.3) / 128.0,
-                        im: (bytes[off + 1] as f32 - 127.3) / 128.0,
-                    });
-                }
+                iq_vec.extend(rtlsdr_bytes_to_iq(&bytes));
             }
             IQFileType::TypeOneInt8 => {
                 for off in (0..bytes.len()).step_by(sample_size) {
