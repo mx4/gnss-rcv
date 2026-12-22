@@ -19,6 +19,12 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+[features]
+default = ["ui"]
+# The egui desktop app (-u) and the diagnostic PNG plots (-p). Build a headless
+# receiver without the GUI/plotting stack with --no-default-features.
+ui = ["dep:eframe", "dep:egui", "dep:egui_extras", "dep:glob", "dep:plotters"]
+
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
@@ -33,16 +39,16 @@ log = "0.4.32"
 ctrlc = "3.5.2"
 rayon = "1.12.0"
 coredump = "0.1.2"
-plotters = { version = "0.3.7", features = ["fontconfig-dlopen"] }
-glob = "0.3.3"
+plotters = { version = "0.3.7", features = ["fontconfig-dlopen"], optional = true }
+glob = { version = "0.3.3", optional = true }
 chrono = "0.4.45"
 gnss-rtk = "1.0"
 gnss-rs = "2"
 anise = "0.10"
 map_3d = "0.1.7"
-egui = "0.38"
-eframe = "0.38"
-egui_extras = "0.38"
+egui = { version = "0.38", optional = true }
+eframe = { version = "0.38", optional = true }
+egui_extras = { version = "0.38", optional = true }
 galileo-osnma = { version = "0.11.6", default-features = false, features = ["std"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 

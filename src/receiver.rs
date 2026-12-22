@@ -88,6 +88,7 @@ pub struct ReceiverConfig {
     pub sats: String,
     pub sbas: bool,
     pub qzss: bool,
+    /// Write per-SV PNGs to plots/; no effect without the `ui` feature.
     pub plots: bool,
     /// Keep full per-channel diagnostic history and publish the UI snapshot.
     /// True for --plots or when the egui UI runs; false headless (the loops then

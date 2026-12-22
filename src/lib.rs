@@ -1,4 +1,5 @@
 pub mod almanac;
+#[cfg(feature = "ui")]
 pub mod app;
 pub mod bits;
 pub mod channel;
@@ -18,6 +19,7 @@ pub mod navigation;
 pub mod network;
 pub mod nmea;
 pub mod osnma;
+#[cfg(feature = "ui")]
 pub mod plots;
 pub mod receiver;
 pub mod recording;
@@ -33,4 +35,5 @@ pub mod synth;
 pub mod util;
 pub mod wls;
 
+#[cfg(feature = "ui")]
 pub use app::egui_main;

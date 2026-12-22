@@ -5,10 +5,10 @@ device), then does acquisition → tracking → ephemeris decode → position fi
 
 ## Testing
 
-CI (Linux + macOS) gates every push/PR on three checks; keep all green locally
+CI (Linux + macOS) gates every push/PR on these checks; keep all green locally
 before pushing. The whole workflow is wrapped in a [`justfile`](justfile) — run
 `just` to list recipes. The full local gate is **`just check`** (fmt-check +
-clippy `-D warnings` + test); add the heavy `#[ignore]`'d end-to-end tests with
+clippy `-D warnings`, with and without the `ui` feature + test); add the heavy `#[ignore]`'d end-to-end tests with
 `just test-all`. Other recipes: `just validate` (the GPS-fix + Galileo + SBAS
 checks), `just run <file> "<flags>"`, `just galileo`, `just fetch`, `just bench`.
 
@@ -17,6 +17,7 @@ The raw commands behind `just check` (stop at the first failure, fix, re-run):
 ```sh
 cargo fmt --all -- --check
 cargo clippy --release --all-targets -- -D warnings
+cargo clippy --release --all-targets --no-default-features -- -D warnings
 cargo test --release
 cargo test --release -- --ignored
 ```

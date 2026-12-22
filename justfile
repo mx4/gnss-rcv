@@ -7,8 +7,8 @@
 default:
     @just --list
 
-# Full local gate — the three CI checks, in order. Run before every commit.
-check: fmt-check lint test
+# Full local gate — the CI checks, in order. Run before every commit.
+check: fmt-check lint lint-headless test
 
 # Format the tree.
 fmt:
@@ -21,6 +21,10 @@ fmt-check:
 # Clippy with warnings denied (all targets).
 lint:
     cargo clippy --release --all-targets -- -D warnings
+
+# Clippy without the default `ui` feature (no egui / plotters).
+lint-headless:
+    cargo clippy --release --all-targets --no-default-features -- -D warnings
 
 # Unit + fast integration tests.
 test:

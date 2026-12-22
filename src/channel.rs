@@ -11,6 +11,7 @@ const PI: f64 = std::f64::consts::PI;
 
 use crate::code::{E1C_SECONDARY_LEN, Signal, e1c_secondary_code};
 use crate::navigation::Navigation;
+#[cfg(feature = "ui")]
 use crate::plots::plot_channel;
 use crate::state::ChannelState;
 use crate::state::GnssState;
@@ -1064,6 +1065,7 @@ impl Channel {
         }
         self.hist.last_plot_ts = self.ts_sec;
 
+        #[cfg(feature = "ui")]
         if self.plots {
             plot_channel(self.sv, &self.hist, self.code_sec);
         }

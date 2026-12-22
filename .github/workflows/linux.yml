@@ -32,6 +32,8 @@ jobs:
       run: cargo build --release --verbose
     - name: clippy
       run: cargo clippy --release --all-targets -- -D warnings
+    - name: clippy (headless, no ui feature)
+      run: cargo clippy --release --all-targets --no-default-features -- -D warnings
     - name: test
       run: cargo test --release --verbose
 

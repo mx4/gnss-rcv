@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gnss_rcv::code::Signal;
 use gnss_rcv::nmea::NmeaSink;
+#[cfg(feature = "ui")]
 use gnss_rcv::plots::{plot_generate_html, plot_remove_old_graph};
 use gnss_rcv::receiver::{Receiver, ReceiverConfig};
 use gnss_rcv::recording::IQFileType;
@@ -88,8 +89,10 @@ struct Options {
         help = "experimental: use the Galileo E1-C pilot (CS25 secondary-code sync + extended coherent integration). With --sig E1B it folds the pilot into the data channel (pilot drives the carrier, combined DLL, E1B carries I/NAV); with --sig E1C it tracks the pilot standalone (tracking-quality assessment)"
     )]
     e1c: bool,
-    #[arg(short = 'u', long, help = "use ui")]
+    #[cfg(feature = "ui")]
+    #[arg(short = 'u', long, help = "use ui", conflicts_with = "nmea")]
     use_ui: bool,
+    #[cfg(feature = "ui")]
     #[arg(short = 'p', long, help = "write diagnostic plots to plots/")]
     plots: bool,
     #[arg(
@@ -105,7 +108,6 @@ struct Options {
     json: Option<PathBuf>,
     #[arg(
         long,
-        conflicts_with = "use_ui",
         help = "write NMEA 0183 GGA + RMC sentences per fix epoch to <path> ('-' = stdout)"
     )]
     nmea: Option<PathBuf>,
@@ -201,7 +203,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     init_logging(opt.log_file.as_ref());
     init_ctrl_c(exit_req.clone());
-    if opt.plots {
+    #[cfg(feature = "ui")]
+    let plots = opt.plots;
+    #[cfg(not(feature = "ui"))]
+    let plots = false;
+
+    #[cfg(feature = "ui")]
+    if plots {
         plot_remove_old_graph();
         plot_generate_html();
     }
@@ -245,8 +253,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // regardless (L1 C/A signals).
     let sbas = opt.sbas || !opt.no_sbas;
 
+    #[cfg(feature = "ui")]
     if opt.use_ui {
-        gnss_rcv::egui_main(opt.plots, sbas, opt.qzss);
+        gnss_rcv::egui_main(plots, sbas, opt.qzss);
         return Ok(());
     }
 
@@ -264,9 +273,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sats: opt.sats.clone(),
         sbas,
         qzss: opt.qzss,
-        plots: opt.plots,
+        plots,
         // Headless CLI: diagnostics history only pays off when --plots writes it.
-        diagnostics: opt.plots,
+        diagnostics: plots,
         exit_on_fix: opt.exit_on_fix,
         json: opt.json.clone(),
         e1c_pilot: opt.e1c,

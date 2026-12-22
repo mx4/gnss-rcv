@@ -150,6 +150,12 @@ $ cargo run --release -- -f resources/gps.samples.1bit.I.fs5456.if4092.bin \
   uses SBAS data has GGA quality 2 and RMC mode `D`.
 - `-u`: open the UI; `-l <file>`: also write logs to a file.
 
+`-u` and `-p` need the `ui` cargo feature, which is on by default. For a headless
+build without egui and plotters (librtlsdr is still required):
+```sh
+$ cargo build --release --no-default-features
+```
+
 The JSON mirrors the `===== run stats =====` block, e.g.:
 ```sh
 $ cargo run --release -- -f resources/gpssim_gen_2xi16 -t 2xi16 -x --json - | jq '.fix'
