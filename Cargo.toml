@@ -40,9 +40,9 @@ gnss-rtk = "1.0"
 gnss-rs = "2"
 anise = "0.10"
 map_3d = "0.1.7"
-egui = "0.35"
-eframe = "0.35"
-egui_extras = "0.35"
+egui = "0.38"
+eframe = "0.38"
+egui_extras = "0.38"
 galileo-osnma = { version = "0.11.6", default-features = false, features = ["std"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 
