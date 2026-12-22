@@ -33,7 +33,7 @@ log = "0.4.32"
 ctrlc = "3.5.2"
 rayon = "1.12.0"
 coredump = "0.1.2"
-plotters = "0.3.7"
+plotters = { version = "0.3.7", features = ["fontconfig-dlopen"] }
 glob = "0.3.3"
 chrono = "0.4.45"
 gnss-rtk = "1.0"
