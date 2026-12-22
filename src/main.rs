@@ -34,6 +34,7 @@ struct Options {
         help = "signal family/families: L1CA, E1B, E1C, or a comma list (L1CA,E1B).                 E5A/E5AQ are the second band (1176.45 MHz) — need an L5/E5a capture (--fs/--fi).                 Default: every L1 family the bandwidth admits (L1CA always; +E1B at fs >= 4.092 MHz)"
     )]
     sig: Option<String>,
+    #[cfg(feature = "rtlsdr")]
     #[arg(short = 'd', long, help = "use rtl-sdr device")]
     use_device: bool,
     #[arg(short = 'l', long, help = "path to log file")]
@@ -260,7 +261,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let config = ReceiverConfig {
+        #[cfg(feature = "rtlsdr")]
         use_device: opt.use_device,
+        #[cfg(not(feature = "rtlsdr"))]
+        use_device: false,
         hostname: opt.hostname.clone(),
         file: opt.file.clone(),
         iq_file_type: opt.iq_file_type.clone(),

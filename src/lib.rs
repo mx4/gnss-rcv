@@ -6,6 +6,7 @@ pub mod channel;
 pub mod code;
 pub mod constants;
 pub mod decimate;
+#[cfg(feature = "rtlsdr")]
 pub mod device;
 pub mod ephemeris;
 pub mod fec;

@@ -32,8 +32,6 @@ jobs:
       run: cargo build --release --verbose
     - name: clippy
       run: cargo clippy --release --all-targets -- -D warnings
-    - name: clippy (headless, no ui feature)
-      run: cargo clippy --release --all-targets --no-default-features -- -D warnings
     - name: test
       run: cargo test --release --verbose
 
@@ -42,3 +40,18 @@ jobs:
       # inputs are absent (always, in CI), so this effectively runs the
       # hermetic synthetic-geometry IQ->fix regression.
       run: cargo test --release -- --ignored
+
+  # No system packages on purpose: proves --no-default-features needs none.
+  headless:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: use stable toolchain
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: stable
+        components: clippy
+    - name: clippy
+      run: cargo clippy --release --all-targets --no-default-features -- -D warnings
+    - name: test
+      run: cargo test --release --no-default-features

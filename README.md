@@ -150,8 +150,9 @@ $ cargo run --release -- -f resources/gps.samples.1bit.I.fs5456.if4092.bin \
   uses SBAS data has GGA quality 2 and RMC mode `D`.
 - `-u`: open the UI; `-l <file>`: also write logs to a file.
 
-`-u` and `-p` need the `ui` cargo feature, which is on by default. For a headless
-build without egui and plotters (librtlsdr is still required):
+Two cargo features, both on by default, cover the optional parts: `ui` (`-u` and
+`-p`; egui + plotters) and `rtlsdr` (`-d`; links librtlsdr). For a headless build
+that replays recordings or streams over `rtl_tcp` and needs neither:
 ```sh
 $ cargo build --release --no-default-features
 ```
@@ -240,7 +241,8 @@ it downloads the matching broadcast ephemeris and runs gps-sdr-sim for you.
 > hardware/antenna/setup, not the code. The recording-file path is the
 > well-tested one.
 
-Install librtlsdr first: `sudo apt install librtlsdr-dev` (Linux) or
+The default build links librtlsdr (even if you only replay files; see the
+`rtlsdr` feature above to leave it out). Install it first: `sudo apt install librtlsdr-dev` (Linux) or
 `brew install librtlsdr` (macOS).
 
 <details>

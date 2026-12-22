@@ -20,10 +20,13 @@ opt-level = 1
 opt-level = 3
 
 [features]
-default = ["ui"]
+default = ["ui", "rtlsdr"]
 # The egui desktop app (-u) and the diagnostic PNG plots (-p). Build a headless
 # receiver without the GUI/plotting stack with --no-default-features.
 ui = ["dep:eframe", "dep:egui", "dep:egui_extras", "dep:glob", "dep:plotters"]
+# Live capture from a local rtl-sdr dongle (-d); links the librtlsdr system
+# library. rtl_tcp streaming (-s) is plain TCP and always available.
+rtlsdr = ["dep:rtlsdr_mt"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -53,7 +56,7 @@ galileo-osnma = { version = "0.11.6", default-features = false, features = ["std
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 
 [target.'cfg(unix)'.dependencies]
-rtlsdr_mt = { git = 'https://github.com/mx4/rtlsdr_mt.rs.git', rev = '8ae8911b06be9680b92ef40367e72134b186aae9' }
+rtlsdr_mt = { git = 'https://github.com/mx4/rtlsdr_mt.rs.git', rev = '8ae8911b06be9680b92ef40367e72134b186aae9', optional = true }
 
 [dev-dependencies]
 dhat = "0.3"

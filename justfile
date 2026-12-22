@@ -22,7 +22,7 @@ fmt-check:
 lint:
     cargo clippy --release --all-targets -- -D warnings
 
-# Clippy without the default `ui` feature (no egui / plotters).
+# Clippy without the default features (no egui / plotters / librtlsdr).
 lint-headless:
     cargo clippy --release --all-targets --no-default-features -- -D warnings
 

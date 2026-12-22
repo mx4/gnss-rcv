@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::channel::{AcqFftCache, Channel, ChannelConfig, MAX_CONCURRENT_ACQ};
 use crate::code::Signal;
+#[cfg(feature = "rtlsdr")]
 use crate::device::RtlSdrDevice;
 use crate::ephemeris::{Ephemeris as RxEphemeris, Measurement};
 use crate::network::RtlSdrTcp;
@@ -70,6 +71,8 @@ impl IQReader for MockIQReader {
 /// `Default` (file-less, 2.046 MHz / zero-IF L1CA over every GPS PRN), so a
 /// caller sets only what differs instead of passing a dozen positional args.
 pub struct ReceiverConfig {
+    /// Read from a local rtl-sdr dongle; `Receiver::new` fails if this is set
+    /// without the `rtlsdr` feature.
     pub use_device: bool,
     pub hostname: String,
     pub file: PathBuf,
@@ -497,8 +500,13 @@ fn open_iq_feed(
     exit_req: Arc<AtomicBool>,
 ) -> Result<Box<dyn IQReader>, Box<dyn std::error::Error>> {
     if use_device {
-        let dev = RtlSdrDevice::new(sig, fs).map_err(|_| "failed to open rtl-sdr device")?;
-        Ok(Box::new(dev))
+        #[cfg(feature = "rtlsdr")]
+        {
+            let dev = RtlSdrDevice::new(sig, fs).map_err(|_| "failed to open rtl-sdr device")?;
+            Ok(Box::new(dev))
+        }
+        #[cfg(not(feature = "rtlsdr"))]
+        Err("rtl-sdr device support needs the `rtlsdr` cargo feature".into())
     } else if !hostname.is_empty() {
         let net = RtlSdrTcp::new(hostname, exit_req.clone(), sig, fs)
             .map_err(|_| format!("failed to connect rtl_tcp backend {hostname}"))?;
