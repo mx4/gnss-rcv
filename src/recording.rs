@@ -561,9 +561,11 @@ impl IQRecording {
 
         const VAL: [f32; 4] = [1.0 / 3.0, 1.0, -1.0 / 3.0, -1.0];
         let iq_vec = bytes
-            .chunks_exact(2)
-            .map(|w| {
-                let hi = w[1]; // CH2/CH3 byte; CH2 = its low nibble
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[_, hi]| {
+                // hi is the CH2/CH3 byte; CH2 = its low nibble
                 Complex32 {
                     re: VAL[(hi & 0x03) as usize],
                     im: -VAL[((hi >> 2) & 0x03) as usize], // conjugate (PocketSDR convention)

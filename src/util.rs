@@ -132,15 +132,15 @@ pub fn doppler_shift(iq_vec: &mut [Complex32], doppler_hz: f64, phi: f64, fs: f6
         step_lanes *= step; // == step^LANES after the loop
     }
 
-    let mut chunks = iq_vec.chunks_exact_mut(LANES);
-    for chunk in &mut chunks {
+    let (chunks, tail) = iq_vec.as_chunks_mut::<LANES>();
+    for chunk in chunks {
         for (s, l) in chunk.iter_mut().zip(lane.iter_mut()) {
             *s *= Complex32::new(l.re as f32, l.im as f32);
             *l *= step_lanes;
         }
     }
     // Tail (fewer than LANES samples left); lane[k] already holds c*step^k.
-    for (s, l) in chunks.into_remainder().iter_mut().zip(lane.iter()) {
+    for (s, l) in tail.iter_mut().zip(lane.iter()) {
         *s *= Complex32::new(l.re as f32, l.im as f32);
     }
 }
