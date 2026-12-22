@@ -1,0 +1,52 @@
+# Shared test steps, called by linux.yml and macos.yml. Those stay separate
+# workflows because GitHub status badges are per workflow, not per job.
+name: Test (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ${{ inputs.os }}
+    steps:
+    - uses: actions/checkout@v7
+    - name: install dependencies (Linux)
+      if: runner.os == 'Linux'
+      run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev librtlsdr-dev
+    - name: install dependencies (macOS)
+      if: runner.os == 'macOS'
+      run: brew install librtlsdr
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: stable
+        components: rustfmt, clippy
+    - uses: Swatinem/rust-cache@v2
+      with:
+        # PRs read main's cache instead of filling the quota with their own.
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: format
+      run: cargo fmt --all -- --check
+    - name: clippy
+      run: cargo clippy --locked --release --all-targets -- -D warnings
+    - name: docs
+      if: runner.os == 'Linux'
+      run: cargo doc --locked --release --no-deps --lib
+      env:
+        RUSTDOCFLAGS: -D warnings
+    - name: test
+      run: cargo test --locked --release
+    - name: test (hermetic end-to-end positioning)
+      # The #[ignore]d tier: recording-based tests skip cleanly when their
+      # inputs are absent (always, in CI), so this effectively runs the
+      # hermetic synthetic-geometry IQ->fix regression.
+      run: cargo test --locked --release -- --ignored

@@ -6,52 +6,36 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
+# A new push to a PR cancels its superseded run; every push to main completes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        toolchain:
-          - stable
-
-    steps:
-    - uses: actions/checkout@v4
-    - name: install dependencies
-      run: sudo apt-get install -y libfontconfig1-dev librtlsdr-dev
-    - name: use stable toolchain
-      uses: dtolnay/rust-toolchain@master
-      with:
-        toolchain: stable
-        components: rustfmt, clippy
-    - name: format
-      run: cargo fmt --all -- --check
-    - name: build
-      run: cargo build --release --verbose
-    - name: clippy
-      run: cargo clippy --release --all-targets -- -D warnings
-    - name: test
-      run: cargo test --release --verbose
-
-    - name: test (hermetic end-to-end positioning)
-      # The #[ignore]d tier: recording-based tests skip cleanly when their
-      # inputs are absent (always, in CI), so this effectively runs the
-      # hermetic synthetic-geometry IQ->fix regression.
-      run: cargo test --release -- --ignored
+  test:
+    uses: ./.github/workflows/test.yml
+    with:
+      os: ubuntu-latest
 
   # No system packages on purpose: proves --no-default-features needs none.
   headless:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    - name: use stable toolchain
-      uses: dtolnay/rust-toolchain@master
+    - uses: actions/checkout@v7
+    - uses: dtolnay/rust-toolchain@master
       with:
         toolchain: stable
         components: clippy
+    - uses: Swatinem/rust-cache@v2
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
     - name: clippy
-      run: cargo clippy --release --all-targets --no-default-features -- -D warnings
+      run: cargo clippy --locked --release --all-targets --no-default-features -- -D warnings
     - name: test
-      run: cargo test --release --no-default-features
+      run: cargo test --locked --release --no-default-features

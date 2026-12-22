@@ -185,7 +185,7 @@ fn sbits(bits: &[u8], pos: usize, len: usize) -> i32 {
 /// F/NAV structural decode latency: the WN/TOW names the GST at the *start* of
 /// the 10 s page carrying it, and [`FnavDecoder`] emits the word at the page's
 /// last symbol — 10.000 s later. Anchored at the full latency like LNAV/I-NAV
-/// (see [`crate::galileo_inav::INAV_DECODE_LATENCY_SEC`] for why an uncorrected
+/// (see `galileo_inav::INAV_DECODE_LATENCY_SEC` for why an uncorrected
 /// latency is a real t_tx error, not absorbed by the receiver clock).
 pub const FNAV_DECODE_LATENCY_SEC: f64 = FNAV_PAGE_SYMBOLS as f64 * 20e-3; // 10.0 s
 

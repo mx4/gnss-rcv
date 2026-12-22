@@ -8,7 +8,7 @@ default:
     @just --list
 
 # Full local gate — the CI checks, in order. Run before every commit.
-check: fmt-check lint lint-headless test
+check: fmt-check lint lint-headless doc test
 
 # Format the tree.
 fmt:
@@ -25,6 +25,10 @@ lint:
 # Clippy without the default features (no egui / plotters / librtlsdr).
 lint-headless:
     cargo clippy --release --all-targets --no-default-features -- -D warnings
+
+# API docs, with rustdoc warnings (e.g. broken links) denied.
+doc:
+    RUSTDOCFLAGS="-D warnings" cargo doc --release --no-deps --lib
 
 # Unit + fast integration tests.
 test:

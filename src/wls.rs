@@ -1,6 +1,6 @@
 //! The live weighted-least-squares solver with an inter-system-bias state and
 //! RAIM fault detection & exclusion — the workaround for gnss-rtk 0.8's equal
-//! weighting and single clock state. See [`wls_solve`] for the revert
+//! weighting and single clock state. See `wls_solve` for the revert
 //! condition once upstream ships weights.
 
 use gnss_rs::constellation::Constellation;

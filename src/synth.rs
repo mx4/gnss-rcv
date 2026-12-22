@@ -261,7 +261,7 @@ impl SynthE1Sv {
         self
     }
 
-    /// Emit the E1-C pilot code (vs E1-B). Pair with [`with_symbols`] carrying
+    /// Emit the E1-C pilot code (vs E1-B). Pair with [`Self::with_symbols`] carrying
     /// the CS25 secondary-code bits.
     pub fn pilot(mut self) -> Self {
         self.pilot = true;

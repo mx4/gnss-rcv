@@ -437,7 +437,7 @@ pub struct ChannelConfig {
     pub e1c_pilot: bool,
     /// Rollover anchor (full GPS week) for reconstructing LNAV subframe-1's
     /// 10-bit week — the receiver's known time (system clock, or `--eph-date`).
-    /// See [`crate::gps_lnav::resolve_gps_week`].
+    /// See `gps_lnav::resolve_gps_week`.
     pub week_anchor: u32,
 }
 
@@ -624,7 +624,7 @@ impl Channel {
 
     /// Build the per-Doppler-bin carrier replicas once, to be shared (cloned
     /// `Arc`) across every channel — they depend only on `fs`/`fi`/`code_sp`, not
-    /// the PRN. See [`Acquisition::carriers`].
+    /// the PRN. See `Acquisition::carriers`.
     /// The Doppler bin range this channel's *next* acquisition pass will
     /// search, if it is searching — the receiver unions these to size the
     /// shared FFT cache.

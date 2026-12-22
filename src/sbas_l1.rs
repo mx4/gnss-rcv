@@ -202,7 +202,7 @@ impl Hypothesis {
 /// Streaming SBAS L1 decoder for one channel. Searches the period→bit alignment
 /// (4 phases) and the G2 convention (2) in parallel, then locks onto the first
 /// hypothesis that yields a CRC-valid message. The lock is provisional: if the
-/// framer slides [`STALL_BITS`] without another valid message the alignment is
+/// framer slides `STALL_BITS` without another valid message the alignment is
 /// taken as broken and the search re-opens — every hypothesis is kept fed in
 /// the background, so the replacement alignment is warm when that happens.
 ///

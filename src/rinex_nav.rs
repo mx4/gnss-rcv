@@ -478,7 +478,7 @@ pub fn nearest_eph(set: &[Ephemeris], t: Epoch) -> Option<Ephemeris> {
 const MAX_ASSIST_TOE_AGE_SEC: f64 = 7200.0; // 2 h
 
 /// The freshest issue in `set` for time `t`, or `None` if even the nearest is
-/// staler than [`MAX_ASSIST_TOE_AGE_SEC`] — a brdc gap for that SV.
+/// staler than `MAX_ASSIST_TOE_AGE_SEC` — a brdc gap for that SV.
 pub fn fresh_eph(set: &[Ephemeris], t: Epoch) -> Option<Ephemeris> {
     nearest_eph(set, t).filter(|e| (e.toe_gpst - t).to_seconds().abs() <= MAX_ASSIST_TOE_AGE_SEC)
 }
