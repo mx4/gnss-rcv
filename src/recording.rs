@@ -561,7 +561,9 @@ impl IQRecording {
 
         const VAL: [f32; 4] = [1.0 / 3.0, 1.0, -1.0 / 3.0, -1.0];
         let iq_vec = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|w| {
                 let hi = w[1]; // CH2/CH3 byte; CH2 = its low nibble
                 Complex32 {
