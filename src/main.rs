@@ -5,12 +5,13 @@ use coredump::register_panic_handler;
 use log::LevelFilter;
 use std::fs::File;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use gnss_rcv::code::Signal;
+use gnss_rcv::nmea::NmeaSink;
 use gnss_rcv::plots::{plot_generate_html, plot_remove_old_graph};
 use gnss_rcv::receiver::{Receiver, ReceiverConfig};
 use gnss_rcv::recording::IQFileType;
@@ -104,6 +105,12 @@ struct Options {
     json: Option<PathBuf>,
     #[arg(
         long,
+        conflicts_with = "use_ui",
+        help = "write NMEA 0183 GGA + RMC sentences per fix epoch to <path> ('-' = stdout)"
+    )]
+    nmea: Option<PathBuf>,
+    #[arg(
+        long,
         help = "Assisted-GNSS: a RINEX-3 nav file (brdc) to inject, or 'auto' to download the day's brdc from ESA GSSC (needs --eph-date). Anchors on the first decoded TOW instead of waiting out the full ephemeris (~30 s LNAV, ~120 s F/NAV)"
     )]
     eph: Option<String>,
@@ -116,7 +123,7 @@ struct Options {
 
 fn init_logging(log_file: Option<&PathBuf>) {
     if let Some(log_file) = log_file {
-        println!("using log file: {}", log_file.display());
+        eprintln!("using log file: {}", log_file.display());
         let target = Box::new(File::create(log_file).expect("log file err"));
         env_logger::Builder::new()
             .target(env_logger::Target::Pipe(target))
@@ -173,9 +180,24 @@ fn parse_iq_file_type(s: &str) -> Result<IQFileType, String> {
     s.parse::<IQFileType>().map_err(|e| e.to_string())
 }
 
+/// Open the `--nmea` target (`-` = stdout).
+fn open_nmea_sink(path: &Path) -> Result<NmeaSink, String> {
+    if path == Path::new("-") {
+        return Ok(NmeaSink::new(Box::new(std::io::stdout())));
+    }
+    let file = File::create(path)
+        .map_err(|e| format!("cannot open NMEA output {}: {e}", path.display()))?;
+    Ok(NmeaSink::new(Box::new(file)))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let opt = Options::parse();
     let exit_req = Arc::new(AtomicBool::new(false));
+
+    let is_stdout = |p: &Option<PathBuf>| p.as_deref() == Some(Path::new("-"));
+    if is_stdout(&opt.json) && is_stdout(&opt.nmea) {
+        return Err("--json - and --nmea - cannot share stdout".into());
+    }
 
     init_logging(opt.log_file.as_ref());
     init_ctrl_c(exit_req.clone());
@@ -256,6 +278,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         exit_req.clone(),
         Arc::new(Mutex::new(GnssState::new())),
     )?;
+
+    if let Some(path) = &opt.nmea {
+        receiver.set_nmea_sink(open_nmea_sink(path)?, is_stdout(&opt.nmea));
+    }
 
     receiver.run_loop(opt.num_msec);
 

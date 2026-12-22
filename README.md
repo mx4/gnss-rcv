@@ -138,6 +138,12 @@ $ cargo run --release -- -f resources/gps.samples.1bit.I.fs5456.if4092.bin \
 - `--json <path>`: write a machine-readable end-of-run summary (fix, funnel,
   per-SV table, work counters) to `<path>` — `-` means stdout, so it pipes
   straight into `jq`. A file target still prints the human stats to stdout.
+- `--nmea <path>`: write NMEA 0183 `GGA` + `RMC` sentences for each fix epoch
+  (every 2 s of signal) to `<path>` — `-` means stdout. Time is UTC. The GGA
+  altitude is the height above the WGS-84 ellipsoid, with a geoid separation of
+  0.0, because the receiver has no geoid model. A failed solve, or fewer
+  than 4 usable satellites after the first solve, gives a void pair. A fix that
+  uses SBAS data has GGA quality 2 and RMC mode `D`.
 - `-u`: open the UI; `-l <file>`: also write logs to a file.
 
 The JSON mirrors the `===== run stats =====` block, e.g.:

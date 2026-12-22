@@ -292,7 +292,7 @@ Without these gnss-rcv cannot integrate with any external tool:
 
 | Item | Impact |
 |---|---|
-| **NMEA output** (`$GPGGA`, `$GPRMC`) | Universal interface — chart plotters, GIS, autopilots, loggers. Add `--nmea <port/file/->`. |
+| **NMEA output** (`GGA`, `RMC`) | ✅ File and stdout done — `--nmea <path/->` ([`nmea.rs`](src/nmea.rs)). Open: serial-port setup, TCP server, and a geoid model for MSL altitude. |
 | **RINEX observation file** | Post-processing with rtklib/BERN/PPP services; needs raw pseudoranges+Doppler per epoch. |
 | **Structured observation log** | Line-per-epoch JSON/CSV `(tow, sv, pseudorange, cn0, doppler)` for Python/MATLAB algorithm work. |
 | **RTCM3** | Interop with RTK base stations and NTRIP correction streams. |
