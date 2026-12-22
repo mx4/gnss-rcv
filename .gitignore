@@ -1,6 +1,5 @@
 .*swp
 /target
-Cargo.lock
 *bin
 resources/*
 !resources/README.md

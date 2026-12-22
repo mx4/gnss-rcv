@@ -6,8 +6,9 @@
 
 Turn raw SDR radio samples into a position fix. `gnss-rcv` implements the full
 pipeline from scratch — signal acquisition, tracking, navigation message decoding
-and least-squares positioning — for both GPS/QZSS **L1 C/A** and Galileo
-**E1-B** (BOC(1,1) + I/NAV), with no GNSS library doing the heavy lifting. Feed it
+and least-squares positioning — for GPS/QZSS **L1 C/A**, Galileo **E1-B**
+(BOC(1,1) + I/NAV) and **E5a** (F/NAV), plus **SBAS** corrections, with no GNSS
+library doing the heavy lifting. Feed it
 an IQ recording (several formats / sample rates) or a live rtl-sdr dongle, and it
 computes your latitude and longitude — from GPS, from Galileo alone, or a mix.
 
@@ -50,8 +51,9 @@ flowchart LR
    subframes) or Galileo **E1-B I/NAV** (250 sym/s → de-interleave → rate-1/2
    Viterbi → CRC-24Q pages).
 4. **Position solve** — pseudoranges from ≥4 satellites are combined into a
-   single-point position fix via [gnss-rtk](https://github.com/rtk-rs/gnss-rtk),
-   with the correct µ / time scale (WGS-84/GPST or GTRF/GST) per constellation.
+   position fix by a weighted least-squares solver that handles mixed
+   GPS + Galileo (with an inter-system bias state) and applies SBAS corrections;
+   [gnss-rtk](https://github.com/rtk-rs/gnss-rtk) is the fallback.
 
 The whole chain is exercised end-to-end by an integration test that simulates a
 recording for a chosen date/location and checks the receiver recovers it (see
@@ -116,8 +118,10 @@ $ cargo run --release -- -f resources/gps.samples.1bit.I.fs5456.if4092.bin \
 ```
 
 ### Other useful options
-- `--sig <signal>`: which signal to receive — `L1CA` (GPS/QZSS, default) or
-  `E1B` / `E1C` (Galileo E1). Selecting `E1B` switches the whole chain to the
+- `--sig <signal>`: which signal(s) to receive — `L1CA`, `E1B`, `E1C`, a comma
+  list (`L1CA,E1B`), or `E5A` / `E5AQ` on an L5/E5a capture. By default it runs
+  every L1 family the bandwidth admits: `L1CA` always, plus `E1B` at
+  `--fs` ≥ 4.092 MHz, solved together. Selecting `E1B` alone switches the chain to the
   4 ms BOC(1,1) code and Galileo I/NAV decode, and **automatically verifies
   Galileo OSNMA** message authentication (anti-spoofing) — the trust anchor is
   picked from the decoded epoch (2023/2024/2025). See [docs/osnma.md](docs/osnma.md).
@@ -148,7 +152,7 @@ $ cargo run --release -- -f resources/gps.samples.1bit.I.fs5456.if4092.bin \
 
 The JSON mirrors the `===== run stats =====` block, e.g.:
 ```sh
-$ cargo run --release -- -f resources/gpssim_2xi16 -t 2xi16 -x --json - | jq '.fix'
+$ cargo run --release -- -f resources/gpssim_gen_2xi16 -t 2xi16 -x --json - | jq '.fix'
 { "lat": 46.2066, "lon": 6.1540, "alt_m": 622.6, "n_sv": 5 }
 ```
 This is what turns a run into an assertion (truth check, regression diff) instead
@@ -196,7 +200,7 @@ result (a ✅ fix is the computed lat/lon vs. the recording's true location):
 | [TEXBAT](https://rnl-data.ae.utexas.edu/datastore/texbat/) `cleanStatic` | manual (44 GB; ~70 s prefix is enough) | `-t 2xi16 --fs 25000000` | ✅ **30.287, −97.736** — Austin TX |
 | `GPS-L1-2022-03-27.sigmf-data` | `fetch.py zenodo-sigmf` | `-t 2xi16 --fs 4000000` | tracks (G31 ≈ 45 dB-Hz); ~15 s — too short for a fix |
 | ION BladeRF (10 MHz) | `fetch.py ion-bladerf` | `-t 2xi16 --fs 10000000` | tracks 13 SVs (≥40 dB-Hz); ~13 s — too short for a fix |
-| ION SJTU L1/E1 (SX3, 4-bit) | `fetch.py sjtu` | `-t 4bit --fs 25000000 --fi 6250000` | Shanghai 🇨🇳 — tracks 15–29 SVs (45–50 dB-Hz), decodes subframes; 60 s but bit-sync too slow for a full ephemeris |
+| ION SJTU L1/E1 (SX3, 4-bit) | `fetch.py sjtu` | `-t 4bit --fs 25000000 --fi 6250000` | ✅ **31.025, 121.439** — Shanghai 🇨🇳 (SJTU Minhang); tracks 15–29 SVs (45–50 dB-Hz) |
 | [PocketSDR](https://github.com/tomojitakasu/PocketSDR) L1/L6 (Tokyo) | `fetch.py pocketsdr` | `-t i8 --fs 12000000 --fi 3000000 --qzss` | Tokyo 🇯🇵 — tracks 26 GPS + QZSS J194/J195/J199; decodes SF2–5 but ~30 s ends ~6 s short of an ephemeris |
 | ION HackRF (10 MHz, IF 420 kHz) | `fetch.py ion-hackrf` | `-t 2xi8 --fs 10000000 --fi 420000` | tracks 11 SVs (45–51 dB-Hz), decodes some ephemeris; no full fix yet (intermittent nav decode — open) |
 | `gps.samples.1bit…` | `fetch.py jks-1bit` | `-t 1bit --fs 5456000 --fi 1364000` | tracks ~7 SVs at a marginal ~30 dB-Hz; no fix |
@@ -279,29 +283,23 @@ $ rtl_sdr -f 1575420000 -s 2046000 -n 20460000 output.bin   # 10 s of L1
 ## Contributing
 Any code contribution is welcome!
 
+## Status
+Working today:
+- [x] GPS and QZSS L1 C/A
+- [x] Galileo E1-B, and E5a as a standalone band ([docs/galileo-e1.md](docs/galileo-e1.md))
+- [x] Combined GPS + Galileo fix ([docs/gps-galileo-timing.md](docs/gps-galileo-timing.md))
+- [x] SBAS L1: fast, long-term and ionospheric corrections decoded and applied to
+      the fix; on by default, `--no-sbas` opts out ([docs/sbas.md](docs/sbas.md))
+- [x] Galileo OSNMA message authentication ([docs/osnma.md](docs/osnma.md))
+- [x] Assisted-GNSS (`--eph`, `--eph-date`) for a faster first fix
+- [x] GPS week-rollover resolution
+- [x] NMEA (`--nmea`) and JSON (`--json`) output
+
 ## TODO
-Short list; the detailed, evidence-ranked backlog + feature roadmap live in
+Short list; the detailed backlog and feature roadmap live in
 [AGENTS.md](AGENTS.md).
-- [x] QZSS L1 C/A (acquires, tracks, decodes and solves through the GPS path)
-- [x] SBAS L1 — **decodes EGNOS/WAAS messages** (`--sbas`; shared C/A tracking →
-      streaming Viterbi + CRC-24Q in [`sbas_l1.rs`](src/sbas_l1.rs)). On the CTTC
-      Spain capture, EGNOS S120/S126 decode message types 0/1/2/3/4/24/25/26/27.
-      (Applying the corrections to improve the fix is future work.)
-- [x] Saastamoinen troposphere correction in the solver
-- [x] Hermetic synthetic-signal tests ([`src/synth.rs`](src/synth.rs) — multi-SV
-      L1CA with Doppler / C/N0 noise, no recording needed)
-- [x] Galileo E1 — **acquires + tracks + decodes I/NAV + extracts the ephemeris +
-      solves a Galileo-only fix** (E1-B memory codes + BOC(1,1); `--sig E1B` decodes
-      real CRC-valid I/NAV words, reconstructs valid orbits, and the GST time + orbit
-      feed gnss-rtk). On the LimeSDR capture all 5 tracked SVs (E01/E04/E09/E11/E19)
-      complete an ephemeris and produce a fix **~110 m from the site truth
-      (52.177, 4.488, Netherlands)** (after the E1 BOC DLL-lag compensation).
-- [ ] **combined GPS + Galileo fix** — track both signals in one run and solve
-      them together (more SVs, better geometry, a cross-check on each constellation)
-- [ ] BeiDou B1
 - [ ] test + fix live rtl-sdr device support
+- [ ] RINEX observation output
+- [ ] dual-frequency L1 + E5a (ionosphere-free) solution
+- [ ] BeiDou B1
 - [ ] use the decoded almanac to predict which satellites are in view
-- [x] resolve the per-SV pseudorange bias — it was the **DLL code-loop group
-      delay**; compensated by `(doppler/fc)·τ` → GPS fix **~4 m** (gpssim), **~20 m**
-      (CTTC, real)
-- [ ] era-aware GPS week-rollover
