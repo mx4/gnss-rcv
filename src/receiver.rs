@@ -1,6 +1,7 @@
 use colored::Colorize;
 use gnss_rs::constellation::Constellation;
 use gnss_rs::sv::SV;
+use gnss_rtk::prelude::{Duration, Epoch};
 use rayon::prelude::*;
 use rustfft::num_complex::Complex32;
 use serde::Serialize;
@@ -15,6 +16,7 @@ use crate::code::Signal;
 use crate::device::RtlSdrDevice;
 use crate::ephemeris::{Ephemeris as RxEphemeris, Measurement};
 use crate::network::RtlSdrTcp;
+use crate::nmea::{self, NmeaFix, NmeaSink};
 use crate::osnma::OsnmaVerifier;
 use crate::recording::IQFileType;
 use crate::recording::IQRecording;
@@ -201,6 +203,9 @@ fn inject_assist_ephemerides(
     );
 }
 
+/// Seconds of signal between solve attempts, and between void NMEA pairs.
+const FIX_PERIOD_SEC: f64 = 2.0;
+
 pub struct Receiver {
     iq_feed: Box<dyn IQReader>,
     /// The session's signal families, in scheduler registration order.
@@ -225,6 +230,11 @@ pub struct Receiver {
     paused: Arc<AtomicBool>,
     stats: RunStats,
     json_out: Option<PathBuf>,
+    nmea: Option<NmeaSink>,
+    /// Data time, epoch and talker of the last NMEA pair, to time void pairs.
+    nmea_last: Option<(f64, Epoch, &'static str)>,
+    /// Suppress the human stats, because stdout carries a data stream.
+    quiet_stdout: bool,
     /// Galileo OSNMA: on automatically for an E1B signal (it's where the OSNMA
     /// bits are, and the overhead is ~5%). The verifier is built lazily once the
     /// first decoded GST week reveals the epoch (so the right 2023/2024/2025 trust
@@ -647,6 +657,9 @@ impl Receiver {
             paused: Arc::new(AtomicBool::new(false)),
             stats: RunStats::default(),
             json_out: cfg.json.clone(),
+            nmea: None,
+            nmea_last: None,
+            quiet_stdout: cfg.json.as_deref() == Some(Path::new("-")),
             osnma_enabled: families_has_e1b(if cfg.families.is_empty() {
                 std::slice::from_ref(&cfg.sig)
             } else {
@@ -661,7 +674,7 @@ impl Receiver {
         // Fix-attempt cadence, in data time. A solver call costs ~ms, so this is
         // a logging/UI rate choice, not a perf one — but with -x it quantizes
         // the time-to-first-fix.
-        if ts_sec - self.last_fix_sec < 2.0 {
+        if ts_sec - self.last_fix_sec < FIX_PERIOD_SEC {
             return;
         }
 
@@ -682,6 +695,7 @@ impl Receiver {
         self.stats.xcorr_rejections += n_raw - ephs.len();
 
         if ephs.len() < 4 {
+            self.write_nmea_void(ts_sec);
             return;
         }
 
@@ -691,7 +705,10 @@ impl Receiver {
         );
 
         self.stats.fix_attempts += 1;
-        if self.solver.compute_position(ts_sec, &ephs) {
+        let vel_count = self.pub_state.lock().unwrap().vel_fix_count;
+        let solved = self.solver.compute_position(ts_sec, &ephs);
+        self.write_nmea(ts_sec, &ephs, solved, vel_count);
+        if solved {
             self.stats.fix_ok += 1;
             // Time-to-first-fix: the data-time of the first solve that succeeds.
             self.stats.ttff_sec.get_or_insert(ts_sec);
@@ -710,6 +727,48 @@ impl Receiver {
             self.stats.fix_fail += 1;
         }
         self.last_fix_sec = ts_sec;
+    }
+
+    /// Emit this epoch's NMEA pair; velocity only if this solve produced one.
+    fn write_nmea(
+        &mut self,
+        ts_sec: f64,
+        ephs: &[(Measurement, RxEphemeris)],
+        solved: bool,
+        vel_before: usize,
+    ) {
+        let (Some(sink), Some(epoch)) = (&mut self.nmea, self.solver.last_epoch()) else {
+            return;
+        };
+        let fix = solved.then(|| {
+            let st = self.pub_state.lock().unwrap();
+            NmeaFix {
+                lat_deg: st.latitude,
+                lon_deg: st.longitude,
+                height_m: st.height,
+                hdop: st.hdop,
+                n_sv: st.fix_sv_count,
+                vel_en: (st.vel_fix_count > vel_before).then(|| [st.vel_enu[0], st.vel_enu[1]]),
+                sbas: self.solver.last_fix_sbas(),
+            }
+        });
+        let talker = nmea::talker(ephs.iter().map(|(_, e)| e.sv.constellation));
+        sink.write_epoch(talker, epoch, fix.as_ref());
+        self.nmea_last = Some((ts_sec, epoch, talker));
+    }
+
+    /// Too few SVs to solve: emit a void pair, so a reader never holds an old fix.
+    fn write_nmea_void(&mut self, ts_sec: f64) {
+        let (Some(sink), Some((last_sec, epoch, talker))) = (&mut self.nmea, self.nmea_last) else {
+            return;
+        };
+        let elapsed = ts_sec - last_sec;
+        if elapsed < FIX_PERIOD_SEC {
+            return;
+        }
+        let epoch = epoch + Duration::from_seconds(elapsed);
+        sink.write_epoch(talker, epoch, None);
+        self.nmea_last = Some((ts_sec, epoch, talker));
     }
 
     /// Advance the stream by one 1 ms base block (the scheduler's grid).
@@ -878,6 +937,12 @@ impl Receiver {
         self.pub_state.lock().unwrap().osnma_kroot = verifier.kroot_progress();
     }
 
+    /// Stream NMEA to `sink`; `on_stdout` keeps the human stats off stdout.
+    pub fn set_nmea_sink(&mut self, sink: NmeaSink, on_stdout: bool) {
+        self.nmea = Some(sink);
+        self.quiet_stdout |= on_stdout;
+    }
+
     /// Share the pause flag (set by the UI before `run_loop`). While it is `true`,
     /// `run_loop` suspends; the default flag is never set, so headless runs (CLI,
     /// tests) ignore pausing entirely.
@@ -1010,8 +1075,7 @@ impl Receiver {
         // `--json -` emits *only* the JSON object on stdout (pipe-friendly, e.g.
         // `| jq`); a file target keeps the human stats on stdout and writes the
         // JSON alongside.
-        let json_stdout = matches!(&self.json_out, Some(p) if p.as_path() == Path::new("-"));
-        if !json_stdout {
+        if !self.quiet_stdout {
             print_summary(&summary);
         }
         if let Some(path) = &self.json_out

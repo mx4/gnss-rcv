@@ -574,6 +574,116 @@ fn synthetic_moving_receiver_velocity_recovered() {
     );
 }
 
+#[derive(Clone, Default)]
+struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for SharedBuf {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+// The NMEA stream must report the scene's true position, UTC time and velocity.
+#[test]
+#[ignore] // ~6 s — runs via `just test-all` / `cargo test -- --ignored`
+fn synthetic_scene_nmea_matches_truth() {
+    let fs = 2_046_000.0;
+    let truth = [4_396_463.3, 474_169.7, 4_581_510.0];
+    let ephs = pick_geo_constellation(truth, 2348, 36_000, 6);
+    let sats: Vec<String> = ephs.iter().map(|e| e.sv.prn.to_string()).collect();
+    let (lat, lon, _) =
+        map_3d::ecef2geodetic(truth[0], truth[1], truth[2], map_3d::Ellipsoid::WGS84);
+    let (ve, vn) = (10.0, 5.0);
+    let vel_ecef = [
+        -lon.sin() * ve - lat.sin() * lon.cos() * vn,
+        lon.cos() * ve - lat.sin() * lon.sin() * vn,
+        lat.cos() * vn,
+    ];
+    let feed = GeoFeed::new(&ephs, truth, fs, 0.0, 40_000, 45.0, None).with_velocity(vel_ecef);
+    let cfg = ReceiverConfig {
+        sats: sats.join(","),
+        fs,
+        ..Default::default()
+    };
+    let mut rx = Receiver::with_feed(
+        Box::new(feed),
+        &cfg,
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(Mutex::new(GnssState::new())),
+    );
+    let buf = SharedBuf::default();
+    rx.set_nmea_sink(NmeaSink::new(Box::new(buf.clone())), false);
+    rx.run_loop(0);
+
+    let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+    eprintln!("{text}");
+    let lines: Vec<Vec<&str>> = text.lines().map(|l| l.split(',').collect()).collect();
+    assert_eq!(lines.len(), 2 * rx.stats.fix_attempts);
+    assert!(rx.stats.fix_ok >= 2, "need two fixes for a velocity");
+
+    let ttff = rx.stats.ttff_sec.unwrap();
+    let gga = lines
+        .iter()
+        .find(|l| l[0] == "$GPGGA" && l[6] == "1")
+        .unwrap();
+    let hms: f64 = gga[1].parse().unwrap();
+    let (h, m) = ((hms / 1e4).floor(), (hms / 100.0).floor() % 100.0);
+    let utc_sod = h * 3600.0 + m * 60.0 + hms % 100.0;
+    let want_sod = 36_000.0 - 18.0 + ttff;
+    assert!(
+        (utc_sod - want_sod).abs() < 0.05,
+        "{utc_sod} vs {want_sod} s"
+    );
+
+    let dm = |s: &str, w: usize| -> f64 {
+        s[..w].parse::<f64>().unwrap() + s[w..].parse::<f64>().unwrap() / 60.0
+    };
+    let north_m = (dm(gga[2], 2).to_radians() - lat) * 6.378e6 - vn * ttff;
+    let east_m = (dm(gga[4], 3).to_radians() - lon) * 6.378e6 * lat.cos() - ve * ttff;
+    assert!(
+        north_m.hypot(east_m) < 15.0,
+        "off by N {north_m:.1} E {east_m:.1} m"
+    );
+    assert_eq!((gga[3], gga[5]), ("N", "E"));
+
+    let rmc = lines.last().unwrap();
+    assert_eq!((rmc[0], rmc[2], rmc[9]), ("$GPRMC", "A", "050125"));
+    let (sog, cog): (f64, f64) = (rmc[7].parse().unwrap(), rmc[8].parse().unwrap());
+    assert!((sog - 21.73).abs() < 0.2, "speed {sog} kn");
+    assert!((cog - 63.4).abs() < 0.6, "course {cog} deg");
+
+    // With no usable SV left, void pairs continue every 2 s in step with the data.
+    let t0 = rx.last_fix_sec;
+    let sod = |t: &str| -> f64 {
+        t[..2].parse::<f64>().unwrap() * 3600.0
+            + t[2..4].parse::<f64>().unwrap() * 60.0
+            + t[4..].parse::<f64>().unwrap()
+    };
+    let last_fix_sod = sod(rmc[1]);
+    rx.channels.clear();
+    buf.0.lock().unwrap().clear();
+    for ms in 1..=5_000 {
+        rx.compute_fix(t0 + ms as f64 * 1e-3);
+    }
+    let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+    let lines: Vec<Vec<&str>> = text.lines().map(|l| l.split(',').collect()).collect();
+    assert_eq!(lines.len(), 4, "{text}");
+    for (k, pair) in lines.chunks(2).enumerate() {
+        assert_eq!((pair[0][0], pair[0][2], pair[0][6]), ("$GPGGA", "", "0"));
+        assert_eq!((pair[1][0], pair[1][2]), ("$GPRMC", "V"));
+        let step = sod(pair[0][1]) - last_fix_sod;
+        assert!((step - 2.0 * (k + 1) as f64).abs() < 0.02, "step {step} s");
+    }
+    assert_eq!(
+        rx.last_fix_sec, t0,
+        "a void pair must not delay the next solve"
+    );
+}
+
 // The hermetic end-to-end positioning regression: a geometry-consistent
 // synthetic scene (per-SV code phase, Doppler and LNAV timing all derived
 // from true ranges — see synth::GeoFeed) must drive the full real pipeline
@@ -654,7 +764,14 @@ fn sbas_fast_corrections_recover_broadcast_clock_errors() {
             Arc::new(AtomicBool::new(false)),
             state.clone(),
         );
+        let buf = SharedBuf::default();
+        rx.set_nmea_sink(NmeaSink::new(Box::new(buf.clone())), false);
         rx.run_loop(0);
+
+        let text = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        let gga = text.lines().rfind(|l| l.contains("GGA")).unwrap();
+        let quality = if with_corrections { "2" } else { "1" };
+        assert_eq!(gga.split(',').nth(6), Some(quality), "{gga}");
 
         let st = state.lock().unwrap();
         assert!(st.longitude != 0.0, "no fix from the diverged scene");

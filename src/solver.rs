@@ -132,6 +132,8 @@ pub(crate) struct SvMeasurement {
     pub galileo: bool,
     /// Broadcast residual-error variance prior (SBAS UDRE + slant GIVE), m².
     pub var_m2: f64,
+    /// True if SBAS data was used to correct this satellite's `pr_m`.
+    pub sbas: bool,
     /// Accumulated carrier phase (cycles) and its lock generation, for the TDCP
     /// velocity solve; `ts_sec` is this SV's snapshot instant (its own epoch
     /// interval in a multi-rate session); `carrier_hz` is its nominal carrier
@@ -165,6 +167,10 @@ pub struct PositionSolver {
     last_fix_ecef: Option<Vector3<f64>>,
     /// Previous solve epoch's per-SV carrier phase, for the TDCP velocity solve.
     prev_carrier: HashMap<SV, PrevCarrier>,
+    /// Reception epoch of the latest solve attempt, successful or not.
+    last_epoch: Option<Epoch>,
+    /// True if SBAS data corrected at least one satellite in the latest fix.
+    last_fix_sbas: bool,
     pub_state: Arc<Mutex<GnssState>>,
 }
 
@@ -313,12 +319,24 @@ impl PositionSolver {
             ephs,
             last_fix_ecef: None,
             prev_carrier: HashMap::new(),
+            last_epoch: None,
+            last_fix_sbas: false,
             pub_state,
         }
     }
 
     pub fn has_fix(&self) -> bool {
         self.last_fix_ecef.is_some()
+    }
+
+    /// Reception epoch of the latest solve attempt, successful or not.
+    pub fn last_epoch(&self) -> Option<Epoch> {
+        self.last_epoch
+    }
+
+    /// True if SBAS data corrected at least one satellite in the latest fix.
+    pub fn last_fix_sbas(&self) -> bool {
+        self.last_fix_sbas
     }
 
     /// The last computed fix as (latitude°, longitude°, altitude m), if any.
@@ -356,6 +374,7 @@ impl PositionSolver {
         const NOMINAL_TRAVEL_SEC: f64 = 0.070;
         let latest_tx = *tx_gpst.iter().max().unwrap();
         let now_gpst = latest_tx + Duration::from_seconds(NOMINAL_TRAVEL_SEC);
+        self.last_epoch = Some(now_gpst);
 
         let (iono_valid, iono_alpha, iono_beta, sbas_iono, sbas_corr) = {
             let st = self.pub_state.lock().unwrap();
@@ -452,6 +471,10 @@ impl PositionSolver {
         // SVs RAIM dropped don't count toward the published fix size, and the
         // names go in the log so a recurring bad SV is visible.
         let used = meas.len() - sol.excluded.len();
+        self.last_fix_sbas = meas
+            .iter()
+            .enumerate()
+            .any(|(i, m)| m.sbas && !sol.excluded.contains(&i));
         let excl = if sol.excluded.is_empty() {
             String::new()
         } else {
@@ -634,6 +657,9 @@ impl PositionSolver {
                     return false;
                 }
                 self.last_fix_ecef = Some(pos);
+                self.last_fix_sbas = meas
+                    .iter()
+                    .any(|m| m.sbas && pvt.sv.iter().any(|c| c.sv == m.sv));
 
                 let lat = pvt.lat_long_alt_deg_deg_m.0;
                 // gnss-rtk reports longitude in [0, 360); wrap to [-180, 180] so
@@ -700,6 +726,7 @@ impl PositionSolver {
         // This SV's broadcast residual-error variance (SBAS UDRE + slant
         // GIVE), accumulated below and fed to the WLS as its weight prior.
         let mut sv_var_m2 = 0.0;
+        let mut sbas_used = false;
         // Ionosphere and troposphere both need a receiver position (pierce
         // point / elevation angle). We have one once there's a previous fix;
         // before that both corrections are 0 (a few metres, dwarfed by the
@@ -731,6 +758,7 @@ impl PositionSolver {
                     .and_then(|g| g.delay_var_m(lat, lon, elev, azim))
                     .map(|(d, v)| {
                         sv_var_m2 += v;
+                        sbas_used = true;
                         d
                     })
                     .unwrap_or_else(|| {
@@ -775,9 +803,11 @@ impl PositionSolver {
             if let Some((prc, var)) = c.fast_prc_var_m(eph.sv, ctx.ts_sec) {
                 sbas_m += prc;
                 sv_var_m2 += var;
+                sbas_used = true;
             }
             if let Some((dpos, dclk)) = c.long_term(eph.sv, eph.iode as u8, ctx.gps_sod) {
                 sbas_m += SPEED_OF_LIGHT * dclk;
+                sbas_used = true;
                 if let Some(rx_ecef) = self.last_fix_ecef {
                     let s = compute_sv_position_ecef(eph, ctx.now_gpst);
                     let v = Vector3::new(s.0, s.1, s.2) - rx_ecef;
@@ -821,6 +851,7 @@ impl PositionSolver {
             svp: [cw * s.0 + sw * s.1, -sw * s.0 + cw * s.1, s.2],
             galileo: eph.sv.constellation == Constellation::Galileo,
             var_m2: sv_var_m2,
+            sbas: sbas_used,
             carrier_cyc: mm.carrier_cyc,
             lock_id: mm.lock_id,
             ts_sec: mm.ts_sec,

@@ -16,6 +16,7 @@ pub mod gps_lnav;
 pub mod models;
 pub mod navigation;
 pub mod network;
+pub mod nmea;
 pub mod osnma;
 pub mod plots;
 pub mod receiver;
