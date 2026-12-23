@@ -159,7 +159,11 @@ struct PrevCarrier {
 }
 
 pub struct PositionSolver {
-    solver: SolverInstance,
+    /// The gnss-rtk solver, lazily initialized on first use of the fallback
+    /// path. `None` until `solve_rtk` is first called — the live WLS path
+    /// never needs it, so the ~50 MB almanac download is deferred (and
+    /// avoided entirely when WLS always succeeds).
+    solver: Option<SolverInstance>,
     /// This solver's epoch store, shared with its callback objects (see
     /// [`SharedEphemerides`]); refreshed at the top of `compute_position`.
     ephs: SharedEphemerides,
@@ -309,14 +313,9 @@ fn transmit_epochs(snaps: &[(Measurement, RxEphemeris)]) -> Vec<Epoch> {
 impl PositionSolver {
     #[allow(clippy::new_without_default)]
     pub fn new(pub_state: Arc<Mutex<GnssState>>) -> Self {
-        let cfg = make_config();
-        let almanac = MetaAlmanac::latest().expect("Almanac");
-        let earth_frame = almanac.frame_info(EARTH_J2000).expect("earth frame");
         let ephs: SharedEphemerides = Arc::new(Mutex::new(Vec::new()));
-        let solver = make_solver(&almanac, earth_frame, &cfg, &ephs);
-
         Self {
-            solver,
+            solver: None,
             ephs,
             last_fix_ecef: None,
             prev_carrier: HashMap::new(),
@@ -628,7 +627,18 @@ impl PositionSolver {
 
     /// gnss-rtk fallback/cross-check (also the path when GNSS_SOLVER=rtk): its
     /// candidate pool is built here from the same finished measurements.
+    /// The solver (and its ~50 MB almanac) is initialized lazily on first
+    /// call — the live WLS path never triggers this.
     fn solve_rtk(&mut self, meas: &[SvMeasurement], now_gpst: Epoch) -> bool {
+        if self.solver.is_none() {
+            log::warn!(
+                "Initializing gnss-rtk solver (first fallback — downloading almanac if not cached)..."
+            );
+            let cfg = make_config();
+            let almanac = MetaAlmanac::latest().expect("Almanac");
+            let earth_frame = almanac.frame_info(EARTH_J2000).expect("earth frame");
+            self.solver = Some(make_solver(&almanac, earth_frame, &cfg, &self.ephs));
+        }
         let params = UserParameters::new(UserProfile::Static, ClockProfile::Quartz);
         let pool: Vec<Candidate> = meas
             .iter()
@@ -640,7 +650,7 @@ impl PositionSolver {
                 )
             })
             .collect();
-        let res = self.solver.ppp(now_gpst, params, &pool);
+        let res = self.solver.as_mut().unwrap().ppp(now_gpst, params, &pool);
 
         match res {
             Err(err) => {
