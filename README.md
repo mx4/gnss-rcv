@@ -7,10 +7,10 @@
 Turn raw SDR radio samples into a position fix. `gnss-rcv` implements the full
 pipeline from scratch — signal acquisition, tracking, navigation message decoding
 and least-squares positioning — for GPS/QZSS **L1 C/A**, Galileo **E1-B**
-(BOC(1,1) + I/NAV) and **E5a** (F/NAV), plus **SBAS** corrections, with no GNSS
-library doing the heavy lifting. Feed it
-an IQ recording (several formats / sample rates) or a live rtl-sdr dongle, and it
-computes your latitude and longitude — from GPS, from Galileo alone, or a mix.
+(BOC(1,1) + I/NAV) and **E5a** (F/NAV), plus **SBAS** corrections. Feed it
+an IQ recording (several formats / sample rates) and it computes your latitude and
+longitude — from GPS, from Galileo alone, or a mix. Live rtl-sdr input is
+[in progress](#using-an-rtl-sdr-device).
 
 ```console
 $ cargo run --release -- -f resources/gpssim_gen_2xi16 -t 2xi16 -x
@@ -30,6 +30,39 @@ E01: Galileo ephemeris complete (GST week 947, toe 63600 s)
 funnel: searched 36 -> acquired 5 -> tracked 5 -> ephemeris 5 -> used-in-fix 5
 position fix: 52.148,4.460 h=0.1km   # 5 SVs (E01/E04/E09/E11/E19), Netherlands
 ```
+
+## Screenshots
+
+The live UI (`-u`) shows real-time tracking status, a sky plot, and per-SV
+diagnostics:
+
+<img src="./assets/gnss-rcv-ui.png" alt="gnss-rcv UI" style="max-width: none;">
+
+The receiver also writes a diagnostic web page (`plots/index.html` + images,
+enabled with `-p`) showing the decoder's internal state per satellite:
+
+![diagnostic output](./assets/iq-output.png)
+
+## What it focuses on
+
+- **Readable, from-scratch DSP** — acquisition, tracking loops, nav decoders,
+  Viterbi and the least-squares solver are all implemented here, in Rust, rather
+  than pulled in from a GNSS library.
+- **Tested against exact truth** — synthetic-signal scenes with a known position
+  run from IQ samples to fix in CI on every push, no recording needed
+  ([docs/testing.md](docs/testing.md)).
+- **Mixed GPS + Galileo in one solve** — a single weighted least-squares solution
+  with an inter-system bias state
+  ([docs/gps-galileo-timing.md](docs/gps-galileo-timing.md)).
+- **Galileo OSNMA** — navigation data is authenticated on any E1-B run, with the
+  protocol and cryptography handled by the
+  [`galileo-osnma`](https://github.com/daniestevez/galileo-osnma) crate
+  ([docs/osnma.md](docs/osnma.md)).
+- **SBAS corrections** — fast, long-term and ionospheric, applied to the fix as
+  they are decoded ([docs/sbas.md](docs/sbas.md)).
+- **Written-up debugging** — the hard bugs are documented from symptom to root
+  cause, e.g. a [Doppler-proportional pseudorange bias](docs/dll-group-delay.md)
+  and a [code loop that lost lock on a skewed clock](docs/dll-pi-loop.md).
 
 ## How it works
 
@@ -59,6 +92,21 @@ The whole chain is exercised end-to-end by an integration test that simulates a
 recording for a chosen date/location and checks the receiver recovers it (see
 [Simulate a recording](#simulate-a-recording)).
 
+## Requirements
+
+- Rust stable (see `rust-toolchain.toml`).
+- System libraries for the default (`ui` + `rtlsdr`) build: Linux
+  `sudo apt install librtlsdr-dev libfontconfig1-dev`, macOS
+  `brew install librtlsdr` — or build headless with
+  `cargo build --release --no-default-features` (file replay / `rtl_tcp`
+  streaming only, no system dependencies; see [Usage](#usage)).
+- Network: normally not needed to process a recording. The exception is the
+  gnss-rtk fallback solver, used when the default solver fails or rejects a
+  solution (or when forced with `GNSS_SOLVER=rtk`): on first use it downloads
+  ~50 MB of Earth-orientation/ephemeris kernels, then caches them (on Linux and
+  macOS, in `~/.local/share/nyx-space/anise/`). One unit test loads the same
+  kernels, so the first `cargo test` may download them too.
+
 ## Quickstart
 
 ```sh
@@ -75,18 +123,6 @@ cargo run --release -- -f resources/gpssim_gen_2xi16 -t 2xi16 -x
 
 With no `-f`, it runs against the default development recording (2xf32,
 2.046 MHz, zero IF).
-
-## Screenshots
-
-The live UI (`-u`) shows real-time tracking status, a sky plot, and per-SV
-diagnostics:
-
-<img src="./assets/gnss-rcv-ui.png" alt="gnss-rcv UI" style="max-width: none;">
-
-The receiver also writes a diagnostic web page (`plots/index.html` + images,
-enabled with `-p`) showing the decoder's internal state per satellite:
-
-![diagnostic output](./assets/iq-output.png)
 
 ## Usage
 
@@ -204,6 +240,7 @@ result (a ✅ fix is the computed lat/lon vs. the recording's true location):
 | ION rooftop RTL-SDR | `fetch.py ion-rtlsdr` | `-t rtlsdr-file --fs 2048000` | ✅ **52.177, 4.489** — Netherlands |
 | ION LimeSDR (10 MHz, IF 420 kHz) | `fetch.py ion-lime` | `-t 2xi16 --fs 10000000 --fi 420000` | ✅ **52.177, 4.488** — Netherlands (non-zero IF) |
 | ↳ same capture, **Galileo E1-B** | (as above) | `… --sig E1B` | ✅ **52.177, 4.490** — Galileo-only fix, 5 SVs (E01/E04/E09/E11/E19), ~110 m from the GPS truth |
+| `clearsky_signal_C-1.bin` (Tampere, 50 MHz) | `fetch.py tuni2025` | `-t 2xi16-be --fs 50000000` | ✅ **61.450, 23.857** — Tampere 🇫🇮; **combined GPS+Galileo fix: 22 SVs (13 GPS + 9 Gal) in one pass**, ~15 m from truth, SBAS applied |
 | [TEXBAT](https://rnl-data.ae.utexas.edu/datastore/texbat/) `cleanStatic` | manual (44 GB; ~70 s prefix is enough) | `-t 2xi16 --fs 25000000` | ✅ **30.287, −97.736** — Austin TX |
 | `GPS-L1-2022-03-27.sigmf-data` | `fetch.py zenodo-sigmf` | `-t 2xi16 --fs 4000000` | tracks (G31 ≈ 45 dB-Hz); ~15 s — too short for a fix |
 | ION BladeRF (10 MHz) | `fetch.py ion-bladerf` | `-t 2xi16 --fs 10000000` | tracks 13 SVs (≥40 dB-Hz); ~13 s — too short for a fix |
@@ -241,8 +278,8 @@ it downloads the matching broadcast ephemeris and runs gps-sdr-sim for you.
 > antenna.
 
 The default build links librtlsdr (even if you only replay files; see the
-`rtlsdr` feature above to leave it out). Install it first: `sudo apt install librtlsdr-dev` (Linux) or
-`brew install librtlsdr` (macOS).
+`rtlsdr` feature above to leave it out); see [Requirements](#requirements) for
+the install commands.
 
 <details>
 <summary>Run directly off a connected dongle (<code>-d</code>)</summary>
@@ -273,6 +310,23 @@ $ rtl_sdr -f 1575420000 -s 2046000 -n 20460000 output.bin   # 10 s of L1
 ```
 </details>
 
+## Documentation
+
+Deep-dives on the interesting parts, in [`docs/`](docs/):
+
+- **[Channel](docs/channel.md)** — the per-satellite state machine: acquisition, tracking, idle backoff
+- **[Galileo E1](docs/galileo-e1.md)** — BOC(1,1) correlator, I/NAV FEC/de-interleave/Viterbi, the half-symbol-rate Costas false lock
+- **[OSNMA](docs/osnma.md)** — Galileo message authentication: TESLA chain, ECDSA, DSM-KROOT reassembly
+- **[GPS + Galileo timing](docs/gps-galileo-timing.md)** — how a mixed-constellation fix works: week rebase, anchor alignment, inter-system bias
+- **[SBAS](docs/sbas.md)** — fast/long-term/ionospheric corrections, DO-229 decoding
+- **[DLL group delay](docs/dll-group-delay.md)** — hunting down a Doppler-proportional pseudorange bias to its root cause
+- **[DLL PI loop](docs/dll-pi-loop.md)** — fixing code-loop divergence on clock-skewed front ends
+- **[Performance](docs/performance.md)** — CPU-cost optimizations: shared FFTs, decimation, parallel acquisition
+- **[Ingest decimation](docs/ingest-decimation.md)** — filtering and downsampling wideband captures before processing
+- **[Testing](docs/testing.md)** — the hermetic synthetic-signal regression architecture
+- **[Multi-signal stepping](docs/multi-signal-stepping.md)** — per-family scheduler grids for mixed L1/E1/E5a sessions
+- **[Datasets](docs/datasets.md)** — survey of public raw-IQ recordings, including manual downloads and rejected sources
+
 ## Resources
 - [RTL-SDR](https://www.rtl-sdr.com/buy-rtl-sdr-dvb-t-dongles/)
 - [Software Defined GPS](https://www.ocf.berkeley.edu/~marsy/resources/gnss/A%20Software-Defined%20GPS%20and%20Galileo%20Receiver.pdf)
@@ -288,7 +342,16 @@ $ rtl_sdr -f 1575420000 -s 2046000 -n 20460000 output.bin   # 10 s of L1
 - [GPS signal](https://www.e-education.psu.edu/geog862/node/1407)
 
 ## Contributing
-Any code contribution is welcome!
+Any code contribution is welcome! The checks are wrapped in the
+[`justfile`](justfile):
+
+- `just check` — formatting, clippy (`-D warnings`), rustdoc and the fast tests.
+- `just test-all` — all tests, including the slower `#[ignore]`'d end-to-end
+  ones. CI runs these too, so run both before pushing.
+- `just validate` — acceptance checks against the recordings in `resources/`.
+
+Tests skip cleanly when their input recording is absent. Development notes and
+the detailed backlog live in [AGENTS.md](AGENTS.md).
 
 ## Status
 Working today:
@@ -305,6 +368,9 @@ Working today:
 ## TODO
 Short list; the detailed backlog and feature roadmap live in
 [AGENTS.md](AGENTS.md).
+- [ ] offline/vendored ephemeris kernels for the gnss-rtk fallback path
+      (currently downloads ~50 MB the first time the fallback runs; the default
+      WLS solver needs no download)
 - [ ] test + fix live rtl-sdr device support
 - [ ] RINEX observation output
 - [ ] dual-frequency L1 + E5a (ionosphere-free) solution
